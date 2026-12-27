@@ -6,7 +6,8 @@ app plays the other side. It also trains you not to blunder (see [Don't blunder]
 
 ## Features
 
-- **Lichess login** (OAuth, read-only `study:read` scope) to list and load your studies, including private ones.
+- **Lichess login** (OAuth, `study:read` and `study:write` scopes) to list and load your studies, including private
+  ones, and to save moves and comments you add (see [Editing studies](#editing-studies)).
   You can also open any public study by URL, browse another user's studies, or import a PGN file.
 - **Every variation becomes a line.** Each root-to-leaf path in a chapter is a line you train.
 - **Pick your side:** Auto (uses each chapter's board orientation), White, Black, or Both sides.
@@ -27,6 +28,12 @@ app plays the other side. It also trains you not to blunder (see [Don't blunder]
 - **Results** at the end: accuracy, perfect lines, time, and "Retry missed lines".
 - **Works offline** (e.g. on a plane): the app itself is cached on the device, and **Download all for offline**
   on the home screen saves every study in your list. See [Using it offline](#using-it-offline-eg-on-a-plane).
+- **View lines** (no practice): on a study page, **View** opens a browser of the study. Step through each
+  line, jump between lines and chapters, and see every move the study has at the current position with how many lines
+  follow it. Click one, or play it on the board, to switch to that line. Moves marked `+2` in the move list have two
+  other study moves. Comments, arrows and "Why this move?" are always shown here, even if turned off for training.
+- **Edit your Lichess studies** from View lines and training: add moves and variations, and add or edit comments.
+  See [Editing studies](#editing-studies).
 - **Don't blunder:** practice finding a safe move in normal positions, rated with fresh games from other players or
   unrated from your own games. See below.
 
@@ -35,11 +42,41 @@ app plays the other side. It also trains you not to blunder (see [Don't blunder]
 | Key | Action |
 | --- | --- |
 | `←` / `→` | Step back / forward through played moves |
-| `↑` / `↓` (or `Home` / `End`) | Jump to start / current position |
+| `↑` / `↓` (or `Home` / `End`) | Jump to start / current position (end of line when viewing) |
 | `h` | Hint |
 | `r` | Restart line |
 | `n` / `p` | Next / previous line |
 | `f` | Flip board |
+
+## Editing studies
+
+You can add to studies you own or contribute to on Lichess. Changes are saved straight to Lichess. After each save
+the app downloads the study again and only reports success (a green check and a message at the bottom of the screen,
+with a link to the chapter) once your change is in it; otherwise it warns you to check the chapter on Lichess.
+
+- **New moves (View lines):** play any move on the board that the study doesn't have. Keep playing to add a whole
+  line (both sides); new moves show in blue in the move list. **Undo** (or `←`) takes back the last one, **Discard**
+  drops them, and **Save to Lichess** adds them as a new variation. The existing main line and variations stay as
+  they are.
+- **Comments (View lines):** **Edit** on a comment, or **+ Add a comment**, sets the comment after the current move
+  (or the chapter's intro at the start). Arrows and circles drawn on that move are kept.
+- **While training:** when you play a move that isn't in the study, **Add to study** saves it as a new branch at that
+  point. The line carries on as normal; the move counts as a study move from your next session on.
+
+How it works: Lichess has no "add one move" API, only "replace a chapter's moves". So the app downloads the chapter as
+it is on Lichess right then (comments, variations, arrows and clocks included), makes the change, and sends the whole
+chapter back. Chapter tags and settings aren't touched. If you're editing the same chapter on Lichess at that very
+moment, the app's save would overwrite that change. Lichess also drops a chapter's server computer analysis when its
+moves are replaced; request it again on Lichess if you use it.
+
+Lichess's export writes each blank line in a comment as a single line break, so the app shows every line break as a
+paragraph break (as Lichess does for paragraphs) and puts the blank lines back when saving. A comment that used single
+line breaks on Lichess gets blank lines between those lines after a save.
+
+Editing needs the `study:write` permission, and works the same on `localhost` as on the deployed site. If you logged
+in before this feature existed, the save button reads **Log in to save** (Settings also shows **Allow editing**).
+Lichess asks once; in View lines, your unsaved moves or comment are kept and come back after logging in. Editing
+needs a connection. PGN files imported from your device can't be edited.
 
 ## Don't blunder
 
@@ -119,8 +156,8 @@ Before you lose connection, **on the device you'll use** (on iPhone, inside the 
 
 Offline you can open saved studies, train, use hints, review moves, and see your weak lines. Results are saved and
 count toward your stats as usual. **Don't blunder** practice also works offline: the engine is part of the cached app.
-An **Offline** tag appears in the top bar. The "Why this move?" panel, Lichess login and analyzing new games need a
-connection. On Wi-Fi without real internet (like unpaid in-flight Wi-Fi), Lichess requests
+An **Offline** tag appears in the top bar. The "Why this move?" panel, Lichess login, editing studies and analyzing new
+games need a connection. On Wi-Fi without real internet (like unpaid in-flight Wi-Fi), Lichess requests
 give up after 20 seconds, and the app falls back to your saved studies.
 
 A study's owner can turn off PGN downloads on Lichess. Those studies can't be downloaded, but your own studies always can.
@@ -187,8 +224,9 @@ It then opens full-screen like a native app, and studies you've opened are avail
   1.8 MB) in a Web Worker. It needs no special server headers, so it runs on GitHub Pages, and the service worker
   caches it for offline use. `vite.config.ts` copies it from `node_modules/stockfish` into `stockfish/` in the build.
 - Data comes from the Lichess API directly in the browser (`/api/study/by/{user}`, `/api/study/{id}.pgn`,
-  `/api/games/user/{user}`, `/api/tournament`, `/api/tournament/{id}/games`, `/api/user/{user}`, `/api/cloud-eval`,
-  `explorer.lichess.ovh/masters`). Login uses OAuth 2 with PKCE, so no client secret is involved.
+  `/api/study/{id}/{chapter}.pgn`, `/api/games/user/{user}`, `/api/tournament`, `/api/tournament/{id}/games`,
+  `/api/user/{user}`, `/api/cloud-eval`, `explorer.lichess.ovh/masters`), and edits go to
+  `POST /api/study/{id}/{chapter}/moves`. Login uses OAuth 2 with PKCE, so no client secret is involved.
 - Studies, per-line stats, blunder positions and AI answers are cached in IndexedDB. Settings and the Lichess token
   live in `localStorage`.
 
@@ -196,12 +234,14 @@ It then opens full-screen like a native app, and studies you've opened are avail
 | --- | --- |
 | `src/lib/study.ts` | PGN → chapters → lines (variations, comments, shapes, orientation) |
 | `src/lib/trainer.ts` | Pure training state machine (move judging, hints, navigation, results, line ordering) |
+| `src/lib/viewer.ts` | Line navigation for View lines (switching branches, lines per study move, new moves) |
+| `src/lib/studyEdit.ts` | Adding moves and comments to a chapter's PGN, and saving chapters back to Lichess |
 | `src/lib/lichess.ts` | OAuth PKCE and Lichess API client |
 | `src/lib/explain.ts`, `src/lib/gemini.ts` | "Why this move?" data gathering, prompt, and Gemini client |
 | `src/lib/engine.ts` | UCI engine wrapper (one search at a time) and the browser Web Worker engine |
 | `src/lib/blunders.ts` | Win chances, move judging, picking candidate positions, practice sessions |
 | `src/lib/blunderAnalysis.ts` | Analyzing a game with the engine, and the background job that downloads and analyzes games |
-| `src/components/` | UI (Home, StudySetup, Trainer, BlunderHome, BlunderTrainer, Board, settings and results dialogs) |
+| `src/components/` | UI (Home, StudySetup, StudyViewer, Trainer, BlunderHome, BlunderTrainer, Board, settings and results dialogs) |
 
 ## License
 

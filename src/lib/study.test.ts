@@ -129,9 +129,9 @@ describe('cleanComments', () => {
     });
   });
 
-  it('keeps paragraph breaks but collapses other whitespace', () => {
+  it('turns every line break into a paragraph break, like Lichess shows its exported comments', () => {
     expect(cleanComments(['First  idea\ncontinues.\n\n\n  Second idea. ']).text).toBe(
-      'First idea continues.\n\nSecond idea.',
+      'First idea\n\ncontinues.\n\nSecond idea.',
     );
   });
 });

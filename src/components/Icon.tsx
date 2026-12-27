@@ -19,6 +19,7 @@ const PATHS: Record<string, string[]> = {
   play: ['M6 4l14 8-14 8V4z'],
   search: ['M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z', 'M21 21l-4.3-4.3'],
   analysis: ['M3 3v18h18', 'M7 15l4-4 3 3 6-6'],
+  eye: ['M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
 };
 
 export type IconName = keyof typeof PATHS;

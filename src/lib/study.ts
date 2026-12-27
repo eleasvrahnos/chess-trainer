@@ -83,10 +83,12 @@ export function cleanComments(raw: string[] | undefined): { text: string; shapes
       const dest = makeSquare(s.to);
       shapes.push({ orig, dest: s.from === s.to ? undefined : dest, brush: BRUSHES[s.color] ?? 'green' });
     }
-    // Strip any remaining unknown commands such as [%anno ...], keeping paragraph breaks.
+    // Strip any remaining unknown commands such as [%anno ...]. Every line break becomes a paragraph break:
+    // Lichess shows comments with blank lines between paragraphs, but its PGN export turns each blank line
+    // into a single line break.
     const text = parsed.text
       .replace(/\[%[^\]]*\]/g, '')
-      .split(/\n\s*\n/)
+      .split(/\n/)
       .map((p) => p.replace(/\s+/g, ' ').trim())
       .filter(Boolean)
       .join('\n\n');

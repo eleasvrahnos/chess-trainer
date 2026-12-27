@@ -167,7 +167,9 @@ export default function Home({ account, authReady, onLogin }: HomeProps) {
         <section className="card login-card">
           <div>
             <h2>Connect Lichess</h2>
-            <p className="muted small">Read-only access, so the trainer can list and load your studies, including private ones.</p>
+            <p className="muted small">
+              Lets the trainer list and load your studies, including private ones, and save moves and comments you add.
+            </p>
           </div>
           <button className="btn btn-primary btn-large" onClick={onLogin}>
             Log in with Lichess

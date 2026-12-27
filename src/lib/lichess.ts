@@ -1,8 +1,10 @@
 const LICHESS = 'https://lichess.org';
 const EXPLORER = 'https://explorer.lichess.ovh';
 const CLIENT_ID = 'chess-trainer';
-const SCOPES = ['study:read'];
+const SCOPES = ['study:read', 'study:write'];
 const TOKEN_KEY = 'cot.lichessToken';
+/** Scopes the saved token was granted. Logins from before study editing only have study:read. */
+const SCOPES_KEY = 'cot.lichessScopes';
 const PKCE_KEY = 'cot.pkce';
 
 export class LichessError extends Error {
@@ -27,9 +29,16 @@ export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
-function setToken(token: string | null) {
+function setToken(token: string | null, scopes?: string) {
   if (token) localStorage.setItem(TOKEN_KEY, token);
   else localStorage.removeItem(TOKEN_KEY);
+  if (token && scopes) localStorage.setItem(SCOPES_KEY, scopes);
+  else localStorage.removeItem(SCOPES_KEY);
+}
+
+/** Whether the saved login lets the app change your studies. */
+export function canEditStudies(): boolean {
+  return !!getToken() && (localStorage.getItem(SCOPES_KEY) ?? '').split(' ').includes('study:write');
 }
 
 function redirectUri(): string {
@@ -51,21 +60,23 @@ async function sha256(input: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input)));
 }
 
-/** Redirects to lichess to authorize read access to studies (OAuth 2 PKCE, no client secret needed). */
+/** Redirects to lichess to authorize access to studies (OAuth 2 PKCE, no client secret needed). */
 export async function startLogin(returnHash = location.hash): Promise<void> {
   const verifier = randomString(48);
   const state = randomString(16);
-  sessionStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state, returnHash }));
+  const scope = SCOPES.join(' ');
+  sessionStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state, returnHash, scope }));
   const params = new URLSearchParams({
     response_type: 'code',
     client_id: CLIENT_ID,
     redirect_uri: redirectUri(),
     code_challenge_method: 'S256',
     code_challenge: base64Url(await sha256(verifier)),
-    scope: SCOPES.join(' '),
+    scope,
     state,
   });
-  location.assign(`${LICHESS}/oauth?${params}`);
+  // OAuth scopes are space-separated; send the space as %20 rather than URLSearchParams' "+".
+  location.assign(`${LICHESS}/oauth?${params.toString().replace(/\+/g, '%20')}`);
 }
 
 /** Completes the OAuth flow if the current URL is a lichess redirect. Returns true if a login happened. */
@@ -79,6 +90,7 @@ export async function handleLoginRedirect(): Promise<boolean> {
     verifier: string;
     state: string;
     returnHash: string;
+    scope?: string;
   } | null;
   sessionStorage.removeItem(PKCE_KEY);
   history.replaceState(null, '', `${url.pathname}${saved?.returnHash ?? ''}`);
@@ -99,7 +111,7 @@ export async function handleLoginRedirect(): Promise<boolean> {
   });
   if (!res.ok) throw new Error(`Login failed (${res.status}). Please try again.`);
   const data = (await res.json()) as { access_token: string };
-  setToken(data.access_token);
+  setToken(data.access_token, saved.scope);
   return true;
 }
 
@@ -115,7 +127,7 @@ export async function logout(): Promise<void> {
 
 async function lichessFetch(
   path: string,
-  opts: { auth?: boolean; base?: string; accept?: string; timeoutMs?: number } = {},
+  opts: { auth?: boolean; base?: string; accept?: string; timeoutMs?: number; fresh?: boolean } = {},
 ): Promise<Response> {
   const token = opts.auth === false ? null : getToken();
   const headers: Record<string, string> = {};
@@ -124,6 +136,8 @@ async function lichessFetch(
   const res = await fetch(`${opts.base ?? LICHESS}${path}`, {
     headers,
     signal: AbortSignal.timeout(opts.timeoutMs ?? REQUEST_TIMEOUT_MS),
+    // Lichess lets browsers cache study exports for 15 seconds, which would hide changes just saved.
+    cache: opts.fresh ? 'no-store' : 'default',
   });
   if (res.status === 401 && token) {
     setToken(null);
@@ -169,7 +183,50 @@ export async function fetchStudies(username: string): Promise<StudyMeta[]> {
 
 export async function fetchStudyPgn(studyId: string): Promise<string> {
   const params = new URLSearchParams({ clocks: 'false', comments: 'true', variations: 'true', orientation: 'true' });
-  return (await lichessFetch(`/api/study/${studyId}.pgn?${params}`)).text();
+  return (await lichessFetch(`/api/study/${studyId}.pgn?${params}`, { fresh: true })).text();
+}
+
+/** One chapter with everything Lichess stores (clocks too), so writing it back loses nothing. */
+export async function fetchChapterPgn(studyId: string, chapterId: string): Promise<string> {
+  const params = new URLSearchParams({ clocks: 'true', comments: 'true', variations: 'true', orientation: 'true' });
+  return (await lichessFetch(`/api/study/${studyId}/${chapterId}.pgn?${params}`, { fresh: true })).text();
+}
+
+export class StudyWriteError extends Error {
+  /** Logging in again (to grant study:write) may fix it. */
+  readonly needsLogin: boolean;
+  constructor(message: string, needsLogin = false) {
+    super(message);
+    this.needsLogin = needsLogin;
+  }
+}
+
+/** Replaces a chapter's moves (variations and comments included) with the moves of `pgn`. Tags are kept. */
+export async function updateChapterMoves(studyId: string, chapterId: string, pgn: string): Promise<void> {
+  const token = getToken();
+  if (!token) throw new StudyWriteError('Log in with Lichess to save changes to your studies.', true);
+  const res = await fetch(`${LICHESS}/api/study/${studyId}/${chapterId}/moves`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ pgn }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (res.ok) return;
+  if (res.status === 401) {
+    setToken(null);
+    throw new StudyWriteError('Your Lichess session expired. Log in again to save.', true);
+  }
+  if (res.status === 403) {
+    throw new StudyWriteError('The app needs your permission to edit studies. Log in again to allow it.', true);
+  }
+  if (res.status === 429) throw new StudyWriteError('Lichess is rate limiting requests. Wait a minute and try again.');
+  const detail = await res
+    .json()
+    .then((j: { error?: string }) => j.error)
+    .catch(() => undefined);
+  throw new StudyWriteError(
+    `Lichess didn't accept the change${detail ? ` (${detail})` : ''}. You can only edit studies you own or contribute to.`,
+  );
 }
 
 /** Accepts a study URL (optionally with a chapter) or a bare 8-character study id. */

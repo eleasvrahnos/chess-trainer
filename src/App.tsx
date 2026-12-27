@@ -5,6 +5,7 @@ import Home from './components/Home';
 import Icon from './components/Icon';
 import SettingsDialog from './components/SettingsDialog';
 import StudySetup from './components/StudySetup';
+import StudyViewer from './components/StudyViewer';
 import Trainer from './components/Trainer';
 import type { BlunderPosition } from './lib/blunders';
 import { type Account, fetchAccount, getToken, handleLoginRedirect, logout, startLogin } from './lib/lichess';
@@ -16,6 +17,7 @@ import { useOnline } from './lib/useOnline';
 type Route =
   | { name: 'home' }
   | { name: 'study'; id: string; chapter?: string }
+  | { name: 'view'; id: string; chapter?: string }
   | { name: 'train'; id: string }
   | { name: 'blunders' }
   | { name: 'blunderTrain' };
@@ -23,8 +25,8 @@ type Route =
 function parseHash(hash: string): Route {
   const [path, query] = hash.replace(/^#/, '').split('?');
   const parts = path.split('/').filter(Boolean);
-  if (parts[0] === 'study' && parts[1]) {
-    return { name: 'study', id: parts[1], chapter: new URLSearchParams(query).get('ch') ?? undefined };
+  if ((parts[0] === 'study' || parts[0] === 'view') && parts[1]) {
+    return { name: parts[0], id: parts[1], chapter: new URLSearchParams(query).get('ch') ?? undefined };
   }
   if (parts[0] === 'train' && parts[1]) return { name: 'train', id: parts[1] };
   if (parts[0] === 'blunders') return parts[1] === 'train' ? { name: 'blunderTrain' } : { name: 'blunders' };
@@ -74,6 +76,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [session, setSession] = useState<{ study: Study; queue: SessionLine[]; key: number } | null>(null);
   const [blunderSession, setBlunderSession] = useState<{ queue: BlunderPosition[]; rated: boolean; key: number } | null>(null);
+  const [viewed, setViewed] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -131,7 +134,7 @@ export default function App() {
   }, [missingBlunderSession]);
 
   const backHref =
-    route.name === 'train'
+    route.name === 'train' || route.name === 'view'
       ? `#/study/${route.id}`
       : route.name === 'blunderTrain'
         ? '#/blunders'
@@ -141,9 +144,11 @@ export default function App() {
   const title =
     route.name === 'train' && session
       ? session.study.name
-      : route.name === 'blunders' || route.name === 'blunderTrain'
-        ? "Don't blunder"
-        : 'Chess Trainer';
+      : route.name === 'view' && viewed?.id === route.id
+        ? viewed.name
+        : route.name === 'blunders' || route.name === 'blunderTrain'
+          ? "Don't blunder"
+          : 'Chess Trainer';
 
   return (
     <div className={`app route-${route.name}`}>
@@ -185,6 +190,15 @@ export default function App() {
         {route.name === 'home' && <Home account={account} authReady={authReady} onLogin={login} />}
         {route.name === 'study' && (
           <StudySetup key={route.id} studyId={route.id} chapterHint={route.chapter} onStart={startTraining} />
+        )}
+        {route.name === 'view' && (
+          <StudyViewer
+            key={route.id}
+            studyId={route.id}
+            chapterHint={route.chapter}
+            onLoaded={(s) => setViewed({ id: s.id, name: s.name })}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
         )}
         {route.name === 'train' && session && !missingSession && (
           <Trainer

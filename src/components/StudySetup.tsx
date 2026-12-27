@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { isNetworkError, studyUrl } from '../lib/lichess';
-import { downloadStudy } from '../lib/offline';
+import { downloadStudy, parseCachedStudy } from '../lib/offline';
 import { type WeakLine, weakLines } from '../lib/progress';
 import {
-  type CachedStudy,
   loadCachedStudy,
   loadChapterSelection,
   loadStats,
@@ -12,7 +11,7 @@ import {
   updateSettings,
   useSettings,
 } from '../lib/storage';
-import { type Study, parseStudy, truncateLines } from '../lib/study';
+import { type Study, truncateLines } from '../lib/study';
 import {
   type LineStats,
   type OrderSetting,
@@ -31,10 +30,6 @@ interface StudySetupProps {
   studyId: string;
   chapterHint?: string;
   onStart: (study: Study, queue: SessionLine[]) => void;
-}
-
-function parseCached(c: CachedStudy): Study {
-  return parseStudy(c.pgn, { id: c.id, source: c.source, name: c.source === 'file' ? c.name : undefined });
 }
 
 function timeAgo(ts: number): string {
@@ -86,7 +81,7 @@ export default function StudySetup({ studyId, chapterHint, onStart }: StudySetup
       const cached = await loadCachedStudy(studyId);
       if (cancelled) return;
       if (cached) {
-        setStudy(parseCached(cached));
+        setStudy(parseCachedStudy(cached));
         setFetchedAt(cached.fetchedAt);
       }
       if (studyId.startsWith('file-')) {
@@ -310,9 +305,20 @@ export default function StudySetup({ studyId, chapterHint, onStart }: StudySetup
           <strong>{lines.length}</strong> line{lines.length === 1 ? '' : 's'} from {chosen.length} chapter
           {chosen.length === 1 ? '' : 's'}
         </span>
-        <button className="btn btn-primary btn-large" onClick={start} disabled={!lines.length}>
-          <Icon name="play" /> Start training
-        </button>
+        <div className="start-actions">
+          {trainable.length > 0 && (
+            <a
+              className="btn btn-secondary btn-large"
+              href={`#/view/${study.id}?ch=${(chosen.find((c) => c.lines.length) ?? trainable[0]).id}`}
+              title="Look through the lines without practising"
+            >
+              <Icon name="eye" /> View<span className="start-extra"> lines</span>
+            </a>
+          )}
+          <button className="btn btn-primary btn-large" onClick={start} disabled={!lines.length}>
+            <Icon name="play" /> Start<span className="start-extra"> training</span>
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -1,9 +1,11 @@
 import type { DrawShape } from 'chessground/draw';
 import { useEffect, useEffectEvent, useMemo, useReducer, useState } from 'react';
-import { boardInfo, dragToUci, isCaptureSan, turnOf } from '../lib/chess';
-import { analysisUrl } from '../lib/lichess';
+import { boardInfo, dragToUci, isCaptureSan, turnOf, uciToSan } from '../lib/chess';
+import { StudyWriteError, analysisUrl, canEditStudies, getToken, isNetworkError, startLogin } from '../lib/lichess';
 import { playSound } from '../lib/sound';
 import { recordLineResult, useSettings } from '../lib/storage';
+import { addLineToStudy, isEditable } from '../lib/studyEdit';
+import { lineStartingWith, viewEntries } from '../lib/viewer';
 import { type Color, type LineMove, type Study, formatMoveLabel, nagSymbols } from '../lib/study';
 import {
   type SessionLine,
@@ -25,6 +27,7 @@ import ExplainPanel from './ExplainPanel';
 import Icon from './Icon';
 import MoveList from './MoveList';
 import ResultsDialog from './ResultsDialog';
+import Toast, { type ToastMessage } from './Toast';
 
 interface TrainerProps {
   study: Study;
@@ -47,6 +50,15 @@ export default function Trainer({ study, queue, onExit, onOpenSettings }: Traine
   const [flipped, setFlipped] = useState(false);
   const [fadedSeq, setFadedSeq] = useState(-1);
   const [resultsClosed, setResultsClosed] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  // "Add to study" for a move that isn't in the study. `key` identifies the attempted move, `index` the line.
+  const [added, setAdded] = useState<{
+    index: number;
+    key: string;
+    status: 'saving' | 'done' | 'error';
+    text: string;
+    login?: boolean;
+  } | null>(null);
 
   const cur = currentLine(state);
   const moves = useMemo(() => cur?.line.moves ?? [], [cur]);
@@ -196,6 +208,56 @@ export default function Trainer({ study, queue, onExit, onOpenSettings }: Traine
   const comment = viewMove ? viewMove.comment : cur.chapter.intro;
   const nags = viewMove ? nagSymbols(viewMove.nags) : '';
 
+  // A move the study doesn't have can be saved to the Lichess study as a new branch at this point.
+  const wrongKey = fb?.kind === 'wrong' && !reviewing ? `${state.index}:${state.ply}:${fb.uci}` : null;
+  const canAdd = !!wrongKey && !!expected && isEditable(study, cur.chapter) && added?.key !== wrongKey;
+  const addWrongMove = async () => {
+    if (fb?.kind !== 'wrong' || !wrongKey || !expected) return;
+    const san = uciToSan(fen, fb.uci) ?? fb.uci;
+    const label = formatMoveLabel({ san, color: expected.color, moveNumber: expected.moveNumber }, true);
+    const base = { index: state.index, key: wrongKey };
+    if (!canEditStudies()) {
+      setAdded({
+        ...base,
+        status: 'error',
+        text: `Adding ${label} needs ${getToken() ? 'permission to edit your studies' : 'a Lichess login'}.`,
+        login: true,
+      });
+      return;
+    }
+    setAdded({ ...base, status: 'saving', text: `Adding ${label} to the study…` });
+    try {
+      const path = [...moves.slice(0, state.ply).map((m) => m.uci), fb.uci];
+      const r = await addLineToStudy(study.id, cur.chapter.id, path);
+      // Only report success once the study downloaded again from Lichess has the move.
+      const onLichess = !!r.study && lineStartingWith(viewEntries(r.study.chapters), cur.chapter.id, path) >= 0;
+      if (!r.changed) setAdded({ ...base, status: 'done', text: `${label} is already in the study.` });
+      else if (onLichess) {
+        const text = `Saved ${label} to Lichess. It counts as a study move from your next session on.`;
+        setAdded({ ...base, status: 'done', text });
+        setToast({ id: Date.now(), text: `Saved ${label} to Lichess.`, href: cur.chapter.url });
+      } else {
+        setAdded({
+          ...base,
+          status: 'error',
+          text: `Lichess accepted ${label}, but it isn't in the study when downloaded again. Check the chapter on Lichess.`,
+        });
+      }
+    } catch (e) {
+      setAdded({
+        ...base,
+        status: 'error',
+        text:
+          e instanceof StudyWriteError || !isNetworkError(e)
+            ? e instanceof Error
+              ? e.message
+              : String(e)
+            : "Couldn't reach Lichess. Check your connection and try again.",
+        login: e instanceof StudyWriteError && e.needsLogin,
+      });
+    }
+  };
+
   return (
     <div className="trainer">
       <div className="trainer-board">
@@ -245,6 +307,17 @@ export default function Trainer({ study, queue, onExit, onOpenSettings }: Traine
             <span className={status.caption ? 'status-main' : undefined}>{status.text}</span>
           </div>
           <div className="status-actions">
+            {canAdd && (
+              <button
+                className="btn btn-small btn-secondary"
+                onClick={() => void addWrongMove()}
+                title="Save this move to the Lichess study as a new branch"
+              >
+                <span>
+                  Add<span className="status-btn-extra"> to study</span>
+                </span>
+              </button>
+            )}
             {reviewing && !state.finished && (
               <>
                 <button
@@ -273,6 +346,27 @@ export default function Trainer({ study, queue, onExit, onOpenSettings }: Traine
             )}
           </div>
         </div>
+
+        {added && added.index === state.index && (
+          <p
+            className={`small add-note notice ${added.status === 'error' ? 'error' : added.status === 'done' ? 'good' : 'muted'}`}
+            role="status"
+          >
+            {added.status === 'done' && <Icon name="check" size={14} />}
+            <span>
+              {added.text}
+              {added.login && (
+                <>
+                  {' '}
+                  <button className="link-btn" onClick={() => void startLogin()}>
+                    Log in to save
+                  </button>{' '}
+                  (this ends the session; Lichess asks once).
+                </>
+              )}
+            </span>
+          </p>
+        )}
 
         <div className="controls">
           <button className="icon-btn" title="Previous line (p)" onClick={() => dispatch({ type: 'goto', index: state.index - 1 })} disabled={state.index === 0}>
@@ -350,6 +444,8 @@ export default function Trainer({ study, queue, onExit, onOpenSettings }: Traine
           )}
         </div>
       </aside>
+
+      <Toast toast={toast} onClose={() => setToast(null)} />
 
       <ResultsDialog
         open={state.finished && !resultsClosed}

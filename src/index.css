@@ -56,6 +56,11 @@
   box-sizing: border-box;
 }
 
+/* Keep room for the scrollbar, so the layout doesn't shift when a long page makes it appear. */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   margin: 0;
   min-height: 100dvh;
@@ -662,6 +667,19 @@ main {
   border-top: 1px solid var(--border);
 }
 
+.start-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Short button labels on small phones, so both buttons fit next to the line count. */
+@media (max-width: 480px) {
+  .start-extra {
+    display: none;
+  }
+}
+
 /* ---------- Board ---------- */
 
 .board-theme-brown {
@@ -1003,9 +1021,184 @@ main {
 }
 
 .card.comment,
-.card.explain {
+.card.explain,
+.card.branches {
   margin: 0;
   padding: 12px 14px;
+}
+
+.branches h3 {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.branches p {
+  margin: 0;
+}
+
+.branch-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.branch-move {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--elev);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.branch-move:hover {
+  border-color: var(--muted);
+}
+
+.branch-move.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--card));
+}
+
+.branch-move .muted {
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.viewer-chapter {
+  width: 100%;
+}
+
+.alt-count {
+  margin-left: 2px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  vertical-align: super;
+  color: var(--muted);
+}
+
+.move-cell.active .alt-count {
+  color: inherit;
+  opacity: 0.85;
+}
+
+/* Moves played in the viewer that aren't saved to the study yet. */
+.move-cell.new:not(.active) {
+  color: var(--alt);
+  font-style: italic;
+}
+
+.draft-moves {
+  font-weight: 700;
+  margin: 0 0 8px;
+}
+
+.edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.edit-hint {
+  margin-top: 8px;
+}
+
+.comment-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.comment-edit textarea {
+  width: 100%;
+  min-height: 90px;
+  max-height: 70vh;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+}
+
+.add-comment {
+  align-self: flex-start;
+}
+
+.add-note {
+  margin: -4px 4px 0;
+}
+
+/* Status line with an optional leading icon, e.g. a check mark after saving. */
+.notice {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+}
+
+.notice .icon {
+  align-self: center;
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--good);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+  animation: toast-in 0.25s ease-out;
+}
+
+.toast-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--good);
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.toast a {
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.toast .icon-btn {
+  width: 34px;
+  height: 34px;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
 }
 
 .explain-btn {

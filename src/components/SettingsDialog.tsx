@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { listModels } from '../lib/gemini';
-import type { Account } from '../lib/lichess';
+import { type Account, canEditStudies } from '../lib/lichess';
 import { type BoardTheme, type Theme, updateSettings, useSettings } from '../lib/storage';
 import Dialog from './Dialog';
 import ModelSelect from './ModelSelect';
@@ -176,14 +176,26 @@ export default function SettingsDialog({ open, onClose, account, onLogin, onLogo
       <section className="settings-section">
         <h3>Lichess</h3>
         {account ? (
-          <div className="option">
-            <span>
-              Logged in as <strong>{account.username}</strong>
-            </span>
-            <button className="btn btn-ghost" onClick={onLogout}>
-              Log out
-            </button>
-          </div>
+          <>
+            <div className="option">
+              <span>
+                Logged in as <strong>{account.username}</strong>
+              </span>
+              <button className="btn btn-ghost" onClick={onLogout}>
+                Log out
+              </button>
+            </div>
+            {!canEditStudies() && (
+              <div className="option">
+                <span className="muted small">
+                  Read-only access. Log in again to let the app add moves and comments to your studies.
+                </span>
+                <button className="btn btn-secondary" onClick={onLogin}>
+                  Allow editing
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           <div className="option">
             <span className="muted">Not logged in</span>

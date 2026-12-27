@@ -9,6 +9,10 @@ interface MoveListProps {
   current: number;
   side: PlayerSide;
   onSelect: (ply: number) => void;
+  /** Mark moves where the study also has other moves. */
+  showBranches?: boolean;
+  /** Moves from this index on are new (not saved to the study yet). */
+  newFrom?: number;
 }
 
 interface Row {
@@ -16,7 +20,7 @@ interface Row {
   cells: [{ move: LineMove; ply: number } | null, { move: LineMove; ply: number } | null];
 }
 
-export default function MoveList({ moves, shown, current, side, onSelect }: MoveListProps) {
+export default function MoveList({ moves, shown, current, side, onSelect, showBranches, newFrom }: MoveListProps) {
   const activeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -47,15 +51,22 @@ export default function MoveList({ moves, shown, current, side, onSelect }: Move
             const hidden = cell.ply > shown;
             const active = cell.ply === current;
             const mine = isUserMove(side, cell.move);
+            const others = showBranches && !hidden ? cell.move.options.length - 1 : 0;
+            const isNew = newFrom !== undefined && cell.ply > newFrom;
             return (
               <button
                 key={col}
                 ref={active ? activeRef : undefined}
-                className={`move-cell${active ? ' active' : ''}${hidden ? ' hidden' : ''}${mine ? ' mine' : ''}`}
+                className={`move-cell${active ? ' active' : ''}${hidden ? ' hidden' : ''}${mine ? ' mine' : ''}${isNew ? ' new' : ''}`}
                 disabled={hidden}
                 onClick={() => onSelect(cell.ply)}
               >
                 {hidden ? '?' : cell.move.san + nagSymbols(cell.move.nags)}
+                {others > 0 && (
+                  <span className="alt-count" title={`The study has ${others} other move${others === 1 ? '' : 's'} here`}>
+                    +{others}
+                  </span>
+                )}
                 {!hidden && cell.move.comment && <span className="has-comment" title="Has a study comment" />}
               </button>
             );
